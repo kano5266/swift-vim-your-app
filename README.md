@@ -2,6 +2,10 @@
 
 Vimium's keys for your own Mac app, in Swift: labels to press anything with the keyboard, j, k, gg and G to scroll, and Esc to leave a text field. Vimium does this for Chrome, Vimari for Safari and Vimac for the whole Mac; VimYourApp does it inside your app.
 
+![f shows labels on the buttons, the contents rows and the links of a PDF; typing one presses it](Media/labels-in-proof.gif)
+
+The labels in [Proof](https://github.com/kano5266/proof), a PDF reader built on them: f, then a contents row's letters, then f again and a link's. The paper is [*Chain-of-Thought Prompting Elicits Reasoning in Large Language Models*](https://arxiv.org/abs/2201.11903) by Jason Wei and others, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 Press ⌥F and a short label appears on everything in the window that can be pressed: buttons, check boxes, pop-up menus, links, text fields and the rows of a list. Type a label's letters and that thing is pressed. Press j and k and the window scrolls. Your app's users can then reach any control and read anything without the mouse.
 
 - **In your app, not system-wide.** Apps such as Vimac, Homerow and Shortcat work on other apps' windows from outside, and ask for the Accessibility permission to do it. VimYourApp reads your app's own accessibility tree from inside, so it asks for nothing.
