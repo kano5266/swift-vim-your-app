@@ -1,5 +1,8 @@
 # VimYourApp
 
+[![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkano5266%2Fswift-vim-your-app%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/kano5266/swift-vim-your-app)
+[![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkano5266%2Fswift-vim-your-app%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/kano5266/swift-vim-your-app)
+
 Vimium's keys for your own Mac app, in Swift: labels to press anything with the keyboard, j, k, gg and G to scroll, and Esc to leave a text field. Vimium does this for Chrome, Vimari for Safari and Vimac for the whole Mac; VimYourApp does it inside your app.
 
 ![f shows labels on the buttons, the contents rows and the links of a PDF; typing one presses it](Media/labels-in-proof.gif)
