@@ -164,7 +164,53 @@ final class MenuButton: UIButton {
     try await Task.sleep(for: .milliseconds(500))
     #expect(b.opened == 1)
   }
+
+  @Test func anOpenMenusItemsAreLabelled() async throws {
+    let s = Screen(); defer { s.end() }
+    var chosen: [String] = []
+    func item(_ name: String, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
+      UIAction(title: name, attributes: attributes) { _ in chosen.append(name) }
+    }
+    let b = s.add(MenuButton(type: .system), place)
+    b.menu = UIMenu(children: [item("One"), item("Off", .disabled), UIMenu(options: .displayInline, children: [item("Two")]),
+                               UIMenu(title: "More", children: [item("Three")])])
+    b.showsMenuAsPrimaryAction = true
+    func labels(_ due: [String]) async throws {
+      try await s.wait { Hints.shared.close(); return s.key("f") && Hints.shared.shown.map(\.target.name) == due }
+      #expect(Hints.shared.shown.map(\.target.name) == due)
+    }
+    func press(_ i: Int) { for c in Hints.shared.shown[i].label { s.key(String(c)) } }
+    b.performPrimaryAction()
+    try await labels(["One", "Two", "More"])
+    press(1)
+    try await s.wait { chosen == ["Two"] && s.host.presentedViewController == nil }
+    #expect(chosen == ["Two"])
+
+    b.performPrimaryAction()
+    try await labels(["One", "Two", "More"])
+    press(2)
+    try await labels(["Three"])
+    press(0)
+    try await s.wait { chosen == ["Two", "Three"] && s.host.presentedViewController == nil }
+    #expect(chosen == ["Two", "Three"])
+
+    b.performPrimaryAction()
+    try await labels(["One", "Two", "More"])
+    #expect(s.key(UIKeyCommand.inputEscape))
+    #expect(!Hints.shared.isOpen && s.host.presentedViewController != nil, "the first Esc closes the labels")
+    #expect(s.key(UIKeyCommand.inputEscape))
+    try await s.wait { s.host.presentedViewController == nil }
+    #expect(s.host.presentedViewController == nil, "the second, the menu")
+  }
   #endif
+
+  @Test func aSheetKeepsItsKeys() async throws {
+    let s = Screen(); defer { s.end() }
+    _ = s.add(UIButton(primaryAction: UIAction { _ in }), place)
+    s.host.present(UIViewController(), animated: false)
+    try await s.wait { s.host.presentedViewController != nil }
+    for k in ["f", "j", UIKeyCommand.inputEscape] { #expect(!s.key(k)) }
+  }
 
   @Test func aControlSetByPositionHasNoLabel() {
     let s = Screen(); defer { s.end() }

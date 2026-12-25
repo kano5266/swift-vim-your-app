@@ -191,7 +191,8 @@ import SwiftUI
   public func open(over window: UIWindow) {
     close()
     guard isEnabled(window), window.isKeyWindow else { return }
-    let found = (find(in: window) + windowSources.flatMap { $0(window) })
+    let menu = OpenMenu(in: window)
+    let found = (menu?.targets(in: window) ?? find(in: window) + windowSources.flatMap { $0(window) })
       .filter { window.bounds.contains($0.frame.centerPoint) }
       .sorted {
         let a = ($0.frame.minY / 8).rounded(), b = ($1.frame.minY / 8).rounded()
@@ -199,7 +200,7 @@ import SwiftUI
       }
     guard !found.isEmpty else { return }
     prepare(found)
-    view = HintsView(window, targets, style, toneFor?(window) ?? tone())
+    view = HintsView(window, in: menu?.container ?? window, targets, style, toneFor?(window) ?? tone())
   }
 
   public func close() {

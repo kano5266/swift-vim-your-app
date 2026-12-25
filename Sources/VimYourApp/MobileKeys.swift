@@ -11,9 +11,10 @@ extension CGRect {
   private let host: UIHostingController<HintLabels>
   private let places: [(label: String, target: Hints.Target)]
   private var scrolling: [NSKeyValueObservation] = []
+  private let touched = DismissOnTouch()
   var typed = "" { didSet { refresh() } }
 
-  init(_ window: UIWindow, _ places: [(String, Hints.Target)], _ style: Hints.Style, _ tone: UIColor) {
+  init(_ window: UIWindow, in parent: UIView, _ places: [(String, Hints.Target)], _ style: Hints.Style, _ tone: UIColor) {
     self.places = places
     host = UIHostingController(rootView: HintLabels(model: model))
     super.init(frame: window.bounds)
@@ -28,7 +29,8 @@ extension CGRect {
     host.view.backgroundColor = .clear
     host.view.frame = bounds
     addSubview(host.view)
-    window.addSubview(self)
+    parent.addSubview(self)
+    parent.addGestureRecognizer(touched)
     refresh()
     NotificationCenter.default.addObserver(self, selector: #selector(dismiss), name: UIWindow.didResignKeyNotification, object: window)
     watch(window)
@@ -36,6 +38,10 @@ extension CGRect {
 
   required init?(coder: NSCoder) { nil }
   @objc private func dismiss() { Hints.shared.close() }
+  override func removeFromSuperview() {
+    superview?.removeGestureRecognizer(touched)
+    super.removeFromSuperview()
+  }
   /* a trackpad's scroll makes no touch */
   private func watch(_ view: UIView) {
     guard !view.isHidden, view.alpha >= 0.01 else { return }
@@ -167,6 +173,64 @@ extension Hints {
   }
 }
 
+/// A menu open over a window. UIKit lets no one choose an item or open a submenu, so an item's action is run and the menu
+/// closed, and a submenu takes the menu's place.
+@MainActor struct OpenMenu {
+  private let interaction: UIContextMenuInteraction
+  private let menu: UIMenu
+  private let list: UICollectionView
+  /// The view the menu is in, over the window's others.
+  let container: UIView
+
+  init?(in window: UIWindow) {
+    guard window.rootViewController?.presentedViewController != nil else { return nil }
+    var found: (UIContextMenuInteraction, UIMenu)?
+    func walk(_ view: UIView) {
+      for case let interaction as UIContextMenuInteraction in view.interactions {
+        interaction.updateVisibleMenu { found = (interaction, $0); return $0 }
+      }
+      view.subviews.forEach(walk)
+    }
+    walk(window)
+    guard let found else { return nil }
+    (interaction, menu) = found
+    /* the list a submenu took the place of stays a moment, clear */
+    func lists(_ view: UIView) -> [UICollectionView] {
+      view.alpha < 0.01 ? [] : ((view as? UICollectionView).map { [$0] } ?? []) + view.subviews.flatMap(lists)
+    }
+    guard let container = window.subviews.last(where: { $0 !== window.rootViewController?.view && !($0 is HintsView) && !lists($0).isEmpty }),
+          let list = lists(container).last else { return nil }
+    self.container = container; self.list = list
+  }
+
+  func close() { interaction.dismissMenu() }
+
+  func targets(in window: UIWindow) -> [Hints.Target] {
+    func items(_ menu: UIMenu) -> [UIMenuElement] {
+      menu.children.flatMap { ($0 as? UIMenu).flatMap { $0.options.contains(.displayInline) ? items($0) : nil } ?? [$0] }
+    }
+    func texts(_ view: UIView) -> [String] { ((view as? UILabel)?.text.map { [$0] } ?? []) + view.subviews.flatMap(texts) }
+    var left = items(menu)
+    let cells = list.indexPathsForVisibleItems.sorted().compactMap(list.cellForItem(at:))
+    return cells.compactMap { cell in
+      let shown = texts(cell)
+      guard let i = left.firstIndex(where: { shown.contains($0.title) }) else { return nil }
+      let item = left.remove(at: i)
+      guard let frame = cell.visibleFrame(in: window) else { return nil }
+      if let action = item as? UIAction, !action.attributes.contains(.disabled) {
+        return Hints.Target(frame: frame, kind: .row, name: action.title) { [interaction, weak view = interaction.view] _ in
+          if !action.attributes.contains(.keepsMenuPresented) { interaction.dismissMenu() }
+          action.performWithSender(view, target: nil)
+        }
+      }
+      if let submenu = item as? UIMenu {
+        return Hints.Target(frame: frame, kind: .row, name: submenu.title) { [interaction] _ in interaction.updateVisibleMenu { _ in submenu } }
+      }
+      return nil
+    }
+  }
+}
+
 /* a press sends the one event a finger's does: UIKit sends the primary action with it, and flips a toggle button, but
    leaves a switch and a segmented control as they were (27.3) */
 private extension UIControl {
@@ -220,8 +284,8 @@ private extension UISegmentedControl {
 
 private final class DismissOnTouch: UIGestureRecognizer {
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    Hints.shared.close()
     state = .failed
+    Hints.shared.close()
   }
 }
 
@@ -242,7 +306,6 @@ private final class DismissOnTouch: UIGestureRecognizer {
     content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.addSubview(content.view)
     content.didMove(toParent: self)
-    view.addGestureRecognizer(DismissOnTouch())
   }
 
   public override var childForStatusBarStyle: UIViewController? { content }
@@ -308,8 +371,10 @@ private final class DismissOnTouch: UIGestureRecognizer {
   }
 
   private func accepts(_ command: UIKeyCommand) -> Bool {
-    guard let window = viewIfLoaded?.window, window.isKeyWindow,
-          window.rootViewController?.presentedViewController == nil else { return false }
+    guard let window = viewIfLoaded?.window, window.isKeyWindow else { return false }
+    if window.rootViewController?.presentedViewController != nil {
+      return (Hints.shared.isOpen || command.input == "f" || command.input == UIKeyCommand.inputEscape) && OpenMenu(in: window) != nil
+    }
     if Hints.shared.isOpen { return true }
     if command.modifierFlags.contains(.alternate) { return Hints.shared.isEnabled(window) }
     let current = isFirstResponder ? nil : responder
@@ -326,6 +391,7 @@ private final class DismissOnTouch: UIGestureRecognizer {
     if input != "g" || hints.isOpen { ScrollKeys.shared.cancelPrefix() }
     if input == UIKeyCommand.inputEscape {
       if hints.isOpen { hints.close() }
+      else if let menu = OpenMenu(in: window) { menu.close() }
       else if responder?.resignFirstResponder() == true { becomeFirstResponder() }
     } else if hints.isOpen {
       if command.modifierFlags.contains(.alternate) { hints.close() }

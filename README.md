@@ -18,12 +18,12 @@ On Mac, press ⌥F and a short label appears on everything in the window that ca
 
 ## Requirements
 
-macOS 14 or iOS 17.4 or later, and Swift 6.2 (Xcode 26). The labels are glass from macOS 26 and iOS 26, and solid before them. Its tests pass on macOS 15, 26 and 27; GitHub has no macOS 14 machine to run them on. iPhone and iPad are new in 0.2.0: their tests run in the iOS 26 simulator, and no one has used them with a keyboard on a real iPad yet.
+macOS 14 or iOS 17.4 or later, and Swift 6.2 (Xcode 26). The labels are glass from macOS 26 and iOS 26, and solid before them. Its tests pass on macOS 15, 26 and 27; GitHub has no macOS 14 machine to run them on. iPhone and iPad are new in 0.2: their tests run in the iOS 26 simulator, and they were tried on an iPad with a Magic Keyboard and iPadOS 27, not on an iPhone.
 
 ## Install
 
 ```swift
-.package(url: "https://github.com/kano5266/swift-vim-your-app", from: "0.2.0"),
+.package(url: "https://github.com/kano5266/swift-vim-your-app", from: "0.2.1"),
 ```
 
 Then add `"VimYourApp"` to your target's dependencies.
@@ -49,9 +49,9 @@ With SwiftUI, the screen is a `UIHostingController`. In a SwiftUI scene, return 
 | j k h l, d u, Space, gg G | scroll, as [on the Mac](#scrolling); a list scrolls and keeps its selection |
 | Esc | leaves a one-line text field; a search field with text keeps it |
 
-While the labels are open every key is theirs, but for the ⌘ shortcuts. While a sheet is up the keys are the sheet's.
+While the labels are open every key is theirs, but for the ⌘ shortcuts. With a menu open, f labels its items, a submenu's label opens it, and Esc closes the menu. While a sheet is up the keys are the sheet's.
 
-**What gets a label by itself:** UIKit's buttons, menu buttons, switches, segmented controls and text fields, and any other `UIControl` with a touch-up-inside or primary action. SwiftUI's text fields, switches and segmented pickers are UIKit's underneath, so they do too. A slider, a stepper or a page control has no label of its own, and neither has a list's row.
+**What gets a label by itself:** UIKit's buttons, menu buttons, switches, segmented controls and text fields, and any other `UIControl` with a touch-up-inside or primary action. SwiftUI's text fields, switches, segmented pickers and menus are UIKit's underneath, so they do too. A slider, a stepper or a page control has no label of its own, and neither has a list's row.
 
 **SwiftUI's buttons and rows** are drawn without a control, so give each its label, and do in it what a touch does:
 
