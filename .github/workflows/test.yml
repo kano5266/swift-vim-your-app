@@ -22,3 +22,17 @@ jobs:
       - run: sw_vers -productVersion && swift --version
       - run: swift build
       - run: swift test
+  ios:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test on an iPad simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          newest = max((r for r in devices if ".iOS-" in r and any("iPad" in d["name"] for d in devices[r])),
+                       key=lambda r: [int(n) for n in r.split(".iOS-")[1].split("-")])
+          print(next(d["udid"] for d in devices[newest] if "iPad" in d["name"]))')
+          xcrun simctl list devices | grep "$UDID"
+          Tests/ios.sh "$UDID"

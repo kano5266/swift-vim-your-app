@@ -3,32 +3,70 @@
 [![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkano5266%2Fswift-vim-your-app%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/kano5266/swift-vim-your-app)
 [![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkano5266%2Fswift-vim-your-app%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/kano5266/swift-vim-your-app)
 
-Vimium's keys for your own Mac app, in Swift: labels to press anything with the keyboard, j, k, gg and G to scroll, and Esc to leave a text field. Vimium does this for Chrome, Vimari for Safari and Vimac for the whole Mac; VimYourApp does it inside your app.
+Vimium's keys for your own Mac, iPad or iPhone app, in Swift: labels to press anything with the keyboard, j, k, gg and G to scroll, and Esc to leave a text field. Vimium does this for Chrome, Vimari for Safari and Vimac for the whole Mac; VimYourApp does it inside your app.
 
 ![f shows labels on the buttons, the contents rows and the links of a PDF; typing one presses it](Media/labels-in-proof.gif)
 
 The labels in [Proof](https://github.com/kano5266/proof), a PDF reader built on them: f, then a contents row's letters, then f again and a link's. The paper is [*Chain-of-Thought Prompting Elicits Reasoning in Large Language Models*](https://arxiv.org/abs/2201.11903) by Jason Wei and others, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Press ⌥F and a short label appears on everything in the window that can be pressed: buttons, check boxes, pop-up menus, links, text fields and the rows of a list. Type a label's letters and that thing is pressed. Press j and k and the window scrolls. Your app's users can then reach any control and read anything without the mouse.
+On Mac, press ⌥F and a short label appears on everything in the window that can be pressed: buttons, check boxes, pop-up menus, links, text fields and the rows of a list. Type a label's letters and that thing is pressed. Press j and k and the window scrolls. Your app's users can then reach any control and read anything without the mouse.
 
-- **In your app, not system-wide.** Apps such as Vimac, Homerow and Shortcat work on other apps' windows from outside, and ask for the Accessibility permission to do it. VimYourApp reads your app's own accessibility tree from inside, so it asks for nothing.
-- **AppKit and SwiftUI alike.** What can be pressed is found in the accessibility tree, and what scrolls is any `NSScrollView`, SwiftUI's `ScrollView` and `List` included, with no code in each view.
+- **In your app, not system-wide.** Apps such as Vimac, Homerow and Shortcat work on other apps' windows from outside, and ask for the Accessibility permission to do it. VimYourApp runs entirely inside your app.
+- **AppKit and SwiftUI on Mac.** What can be pressed is found in the accessibility tree, and what scrolls is any `NSScrollView`, SwiftUI's `ScrollView` and `List` included, with no code in each view.
 - **Vimium's labels.** The same alphabet and the same way of making labels, none of which is the start of another, so a label is pressed the moment it is complete.
 - **Your look.** Liquid Glass or solid, a capsule or a rounded rectangle, in your app's colour, with the letters your users reach most easily.
 
 ## Requirements
 
-macOS 14 or later, and Swift 6.2 (Xcode 26). The labels are glass from macOS 26 and solid before it. Its tests pass on macOS 15, 26 and 27; GitHub has no macOS 14 machine to run them on.
+macOS 14 or iOS 17.4 or later, and Swift 6.2 (Xcode 26). The labels are glass from macOS 26 and iOS 26, and solid before them. Its tests pass on macOS 15, 26 and 27; GitHub has no macOS 14 machine to run them on. iPhone and iPad are new in 0.2.0: their tests run in the iOS 26 simulator, and no one has used them with a keyboard on a real iPad yet.
 
 ## Install
 
 ```swift
-.package(url: "https://github.com/kano5266/swift-vim-your-app", from: "0.1.0"),
+.package(url: "https://github.com/kano5266/swift-vim-your-app", from: "0.2.0"),
 ```
 
 Then add `"VimYourApp"` to your target's dependencies.
 
-## Use
+## iPhone and iPad
+
+Put your screen in a `KeyboardHost`. It takes the keys for the whole screen.
+
+```swift
+import UIKit
+import VimYourApp
+
+window.rootViewController = KeyboardHost(screen)
+window.makeKeyAndVisible()
+```
+
+With SwiftUI, the screen is a `UIHostingController`. In a SwiftUI scene, return the host from a `UIViewControllerRepresentable`.
+
+| Key | Does |
+|---|---|
+| f, ⌥F | opens the labels; f only when no text is being edited |
+| a label's letters | press it; Backspace takes a letter back, and Esc, ⌥F, a touch or a scroll closes the labels |
+| j k h l, d u, Space, gg G | scroll, as [on the Mac](#scrolling); a list scrolls and keeps its selection |
+| Esc | leaves a one-line text field; a search field with text keeps it |
+
+While the labels are open every key is theirs, but for the ⌘ shortcuts. While a sheet is up the keys are the sheet's.
+
+**What gets a label by itself:** UIKit's buttons, menu buttons, switches, segmented controls and text fields, and any other `UIControl` with a touch-up-inside or primary action. SwiftUI's text fields, switches and segmented pickers are UIKit's underneath, so they do too. A slider, a stepper or a page control has no label of its own, and neither has a list's row.
+
+**SwiftUI's buttons and rows** are drawn without a control, so give each its label, and do in it what a touch does:
+
+```swift
+Button("Open", action: open)
+    .hintTarget("Open") { shifted in
+        if shifted { openInNewTab() } else { open() }
+    }
+```
+
+A thing you draw yourself is labelled through `Hints.shared.sources`, asked of each view, or `windowSources`, asked once a window. Give its rectangle in the window's coordinates, and check in `press` that it is still there.
+
+`ScrollKeys.shared.shouldScroll` chooses which scroll views the keys move, `Hints.shared.bareKey` turns f off and leaves ⌥F, and `isEnabled` on each of the three parts chooses the windows.
+
+## Mac
 
 ```swift
 import VimYourApp
@@ -99,7 +137,7 @@ A row of an `NSTableView` or `NSOutlineView` is chosen as if clicked, and the li
 | space, ⇧space | nearly the whole view down, up |
 | gg, G | to the top, to the end |
 
-What scrolls is the scroll view around what has the keys. When that is nothing, or nothing that scrolls, it is the largest scroll view in the window that the keys may move, as Vimium chooses.
+What scrolls is the scroll view around what has the keys. When that is nothing, or nothing that scrolls the key's way, it is the largest scroll view in the window that does and that the keys may move, as Vimium chooses.
 
 In a list that has the keys, j and k move the selection instead, h and l collapse and expand an outline's rows, and gg and G choose the first and last row. Rows whose names start with those letters are then reached by f rather than by typing their first letter.
 
@@ -144,6 +182,12 @@ swift test
 ```
 
 builds real windows of AppKit controls, presses them through their labels, scrolls them with the keys, and leaves their fields by Esc.
+
+The iPhone and iPad tests need an app around them, which this script makes. It runs them on the simulator whose UDID it is given, else on the Mac through Catalyst:
+
+```sh
+Tests/ios.sh "$UDID"
+```
 
 ## Licence
 

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Testing
 @testable import VimYourApp
@@ -94,6 +95,15 @@ extension AllTests {
       #expect(s.y == s.end - 60)
       press("G", in: s.window, shift: true)
       #expect(s.y == 0)
+    }
+
+    @Test func aKeyMovesAViewThatScrollsItsWay() {
+      let s = Scrolls()
+      s.wide.documentView = Tall(NSSize(width: 3000, height: s.wide.contentView.bounds.height))
+      press("j", in: s.window)
+      #expect(s.narrow.contentView.bounds.origin.y == 60)
+      press("l", in: s.window)
+      #expect(s.wide.contentView.bounds.origin == NSPoint(x: 60, y: 0))
     }
 
     @Test func dAndUMoveHalfTheViewAndSpaceNearlyAll() {
@@ -205,3 +215,4 @@ extension AllTests {
     }
   }
 }
+#endif

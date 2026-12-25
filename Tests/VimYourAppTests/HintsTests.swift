@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+import SwiftUI
 import Testing
 @testable import VimYourApp
 
@@ -43,8 +45,45 @@ final class Bench: NSObject, NSTableViewDataSource, NSTableViewDelegate {
   }
 }
 
+/// Counts a control's actions; a menu counts as it opens, and is let go at once.
+final class Counter: NSObject, NSMenuDelegate {
+  var n = 0
+  @objc func act(_ sender: Any?) { n += 1 }
+  func menuWillOpen(_ menu: NSMenu) {
+    n += 1
+    menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0, inModes: [.eventTracking, .common])
+  }
+}
+
+struct SwiftUISwitch: View {
+  let count: Counter
+  @State var on = false
+  var body: some View { Toggle("Switch", isOn: $on).toggleStyle(.switch).onChange(of: on) { count.act(nil) } }
+}
+
+/// Has the window's keys, and keeps what reaches it.
+final class KeyTaker: NSView {
+  var got: [String] = []
+  override var acceptsFirstResponder: Bool { true }
+  override func keyDown(with e: NSEvent) { got.append(e.charactersIgnoringModifiers ?? "") }
+}
+
+/// Through the app, so the key monitors see it before the window does.
+@MainActor func send(_ k: String, code: UInt16 = 0, to w: NSWindow) {
+  NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: w.windowNumber, context: nil, characters: k, charactersIgnoringModifiers: k,
+                                   isARepeat: false, keyCode: code)!)
+}
+
 /// Lets the main queue run what a press put on it: a test holds the main actor until it awaits.
 func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
+
+/// Pressing a checkbox ends the main run loop (macOS 27.3), and a test's process with it, exit 0 and the rest not run; an
+/// app's own loop goes on. Not started from the main queue, which would then wait for the app to end.
+@MainActor func runAsAnApp() {
+  guard !NSApplication.shared.isRunning else { return }
+  CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { MainActor.assumeIsolated { NSApp.run() } }
+}
 
 /// One at a time, every suite: the tests share the app's one set of labels and keys, and a test waiting on the main
 /// queue would let another's run in between.
@@ -89,6 +128,46 @@ extension AllTests {
       #expect(b.pressed == ["Two"])
     }
 
+    /* in a window on screen, as only there does a click press too: put outside every display */
+    @Test(arguments: ["push", "checkbox", "radio", "NSSwitch", "segment", "pop-up", "pull-down", "stepper", "SwiftUI switch"])
+    func aControlIsPressedOnce(_ name: String) async {
+      runAsAnApp()
+      let count = Counter(), act = #selector(Counter.act(_:))
+      func button(_ type: NSButton.ButtonType) -> NSButton {
+        let b = NSButton(title: name, target: count, action: act)
+        b.setButtonType(type)
+        return b
+      }
+      let v: NSView
+      switch name {
+      case "push": v = button(.momentaryPushIn)
+      case "checkbox": v = button(.switch)
+      case "radio": v = button(.radio)
+      case "NSSwitch": let s = NSSwitch(); s.target = count; s.action = act; v = s
+      case "segment": v = NSSegmentedControl(labels: ["a", "b"], trackingMode: .selectOne, target: count, action: act)
+      case "pop-up", "pull-down":
+        let p = NSPopUpButton(frame: .zero, pullsDown: name == "pull-down")
+        p.addItems(withTitles: ["a", "b"]); p.menu?.delegate = count; v = p
+      case "stepper": let s = NSStepper(); s.target = count; s.action = act; v = s
+      default: v = NSHostingView(rootView: SwiftUISwitch(count: count))
+      }
+      let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+      w.isReleasedWhenClosed = false
+      v.frame = NSRect(origin: NSPoint(x: 20, y: 20), size: v.fittingSize)
+      w.contentView?.addSubview(v)
+      w.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+      w.orderFrontRegardless(); w.makeKey()
+      defer { w.orderOut(nil) }
+      await settle()
+      Hints.shared.open(over: w)
+      guard let label = Hints.shared.shown.last?.label else { Issue.record("no label on \(name)"); return }
+      for c in label { Hints.shared.type(c) }
+      /* a menu takes 200 ms to open on a busy Mac */
+      for _ in 0..<50 where count.n == 0 { await settle() }
+      await settle(); await settle()
+      #expect(count.n == 1)
+    }
+
     /* focus is taken only in a window on screen: this one is put far outside every display, never made key */
     @Test func aFieldIsFocused() async {
       let b = Bench()
@@ -122,6 +201,39 @@ extension AllTests {
       Hints.shared.type(unused)
       #expect(Hints.shared.isOpen)
       #expect(b.pressed.isEmpty)
+    }
+
+    /* the app hands a key only to a window on screen and asked to be key: put outside every display */
+    @Test func keysTypedOnTheLabelsReachNothingElse() async {
+      let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+      w.isReleasedWhenClosed = false
+      let view = KeyTaker(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+      w.contentView = view
+      w.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+      w.orderFrontRegardless(); w.makeKey(); w.makeFirstResponder(view)
+      defer { w.orderOut(nil) }
+      var pressed = 0
+      Hints.shared.windowSources = [{ w in (0..<3).map { i in
+        Hints.Target(frame: w.convertToScreen(NSRect(x: 20 + i * 80, y: 100, width: 40, height: 20)), kind: .control) { _ in pressed += 1 }
+      } }]
+      defer { Hints.shared.windowSources = [] }
+      func got(_ k: String, code: UInt16 = 0) -> [String] { view.got = []; send(k, code: code, to: w); return view.got }
+      #expect(got("d") == ["d"], "with no labels, a key is the view's")
+
+      Hints.shared.open(over: w)
+      #expect(Hints.shared.shown.map(\.label) == ["a", "d", "s"])
+      for k in ["j", "k", "h", "l", "u", "g", "G", " ", "1"] { #expect(got(k) == [], "\(k), which begins no label") }
+      #expect(got("\u{7f}", code: 51) == [], "Backspace")
+      #expect(Hints.shared.isOpen)
+      #expect(got("\u{1b}", code: 53) == [], "Esc")
+      #expect(!Hints.shared.isOpen)
+
+      Hints.shared.open(over: w)
+      #expect(got("d") == [], "a label's last letter")
+      #expect(!Hints.shared.isOpen)
+      await settle()
+      #expect(pressed == 1)
+      #expect(got("d") == ["d"], "the labels gone, a key is the view's again")
     }
 
     @Test func anAppsOwnTargetsAreLabelled() async {
@@ -202,3 +314,4 @@ extension AllTests {
     }
   }
 }
+#endif

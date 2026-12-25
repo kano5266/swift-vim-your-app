@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 import VimYourApp
@@ -96,3 +97,4 @@ let demo = Demo()
 app.delegate = demo
 app.setActivationPolicy(.regular)
 app.run()
+#endif

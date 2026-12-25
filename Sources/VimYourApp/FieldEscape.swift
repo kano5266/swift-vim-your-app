@@ -1,3 +1,4 @@
+#if os(macOS)
 /* Esc leaves a one-line text field, as it leaves an input in Vimium, so the keys are the window's again: the labels'
    f and the scrolling keys. Not in a sheet or a panel, where Esc is Cancel, nor in a search field with text, which Esc
    clears first */
@@ -30,3 +31,18 @@ import AppKit
     return w.makeFirstResponder(nil)
   }
 }
+#endif
+#if os(iOS)
+import UIKit
+
+@MainActor public final class FieldEscape {
+  public static let shared = FieldEscape()
+  public var isEnabled: (UIWindow) -> Bool = { _ in true }
+
+  func canLeave(_ responder: UIResponder?, in window: UIWindow) -> Bool {
+    guard let field = responder as? UITextField, field.window === window,
+          field.markedTextRange == nil, isEnabled(window) else { return false }
+    return !(field is UISearchTextField) || !field.hasText
+  }
+}
+#endif

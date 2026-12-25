@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Testing
 @testable import VimYourApp
@@ -62,3 +63,4 @@ extension AllTests {
     }
   }
 }
+#endif

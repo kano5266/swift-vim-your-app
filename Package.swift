@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "VimYourApp",
-  platforms: [.macOS(.v14)],
+  platforms: [.macOS(.v14), .iOS("17.4")],
   products: [.library(name: "VimYourApp", targets: ["VimYourApp"])],
   targets: [
     .target(name: "VimYourApp", swiftSettings: [.defaultIsolation(MainActor.self)]),

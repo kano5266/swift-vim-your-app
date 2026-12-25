@@ -1,3 +1,4 @@
+#if os(macOS)
 /* Vimium's scrolling keys (j k h l, d u, gg G), its step of 60 points and its choice of what scrolls, of the views an app
    allows: the scroll view around what has the keys, else the first that scrolls, the largest views searched first
    (scroller.js). A list with the keys moves its selection instead. A step under a fifth of the view cuts, as Preview's
@@ -17,7 +18,7 @@ import AppKit
   public var step: CGFloat = 60
 
   private var installed: Any?
-  var pendingG = false
+  package var pendingG = false
 
   /// Taken before the window's views, as `Hints.install()` is; left alone while a text is edited or a web page has the
   /// keys.
@@ -30,7 +31,7 @@ import AppKit
   }
 
   /// Whether the key was taken.
-  func key(_ e: NSEvent, in w: NSWindow) -> Bool {
+  package func key(_ e: NSEvent, in w: NSWindow) -> Bool {
     let afterG = pendingG
     pendingG = false
     guard isEnabled(w), !Hints.shared.isOpen, w.attachedSheet == nil,
@@ -44,7 +45,7 @@ import AppKit
       if k == "G" { Hints.choose(list, list.numberOfRows - 1, in: w); return true }
     }
 
-    guard let s = scroller(for: r, in: w) else { return false }
+    guard let s = scroller(for: r, in: w, sideways: k == "h" || k == "l") else { return false }
     switch k {
     case "j": glide(s, by: NSPoint(x: 0, y: step), held: e.isARepeat)
     case "k": glide(s, by: NSPoint(x: 0, y: -step), held: e.isARepeat)
@@ -87,30 +88,30 @@ import AppKit
   /* ---------- what scrolls ---------- */
 
   /* inside a view left out, and in none allowed around it, the keys are that view's */
-  private func scroller(for r: NSResponder?, in w: NSWindow) -> NSScrollView? {
+  private func scroller(for r: NSResponder?, in w: NSWindow, sideways: Bool) -> NSScrollView? {
     let list = (r as? NSTableView)?.enclosingScrollView
     var v = r as? NSView, inside = false
     while let x = v {
       if let s = x as? NSScrollView, s === list || Self.scrolls(s) {
-        if shouldScroll(s) { return s }
-        inside = true
+        if !shouldScroll(s) { inside = true } else if s === list || Self.scrolls(s, sideways: sideways) { return s }
       }
       v = x.superview
     }
-    return inside ? nil : w.contentView.flatMap(firstScrolling)
+    return inside ? nil : w.contentView.flatMap { firstScrolling(in: $0, sideways: sideways) }
   }
-  private func firstScrolling(in v: NSView) -> NSScrollView? {
-    if let s = v as? NSScrollView, Self.scrolls(s), shouldScroll(s) { return s }
+  private func firstScrolling(in v: NSView, sideways: Bool) -> NSScrollView? {
+    if let s = v as? NSScrollView, Self.scrolls(s, sideways: sideways), shouldScroll(s) { return s }
     let shown = v.subviews.filter { !$0.isHidden && $0.alphaValue > 0 }
-    for c in shown.sorted(by: { Self.area($0) > Self.area($1) }) { if let s = firstScrolling(in: c) { return s } }
+    for c in shown.sorted(by: { Self.area($0) > Self.area($1) }) { if let s = firstScrolling(in: c, sideways: sideways) { return s } }
     return nil
   }
   /* a window never on a screen gives every view its whole frame as visible */
   private static func area(_ v: NSView) -> CGFloat { let r = v.visibleRect.intersection(v.bounds); return r.width * r.height }
-  private static func scrolls(_ s: NSScrollView) -> Bool {
+  private static func scrolls(_ s: NSScrollView) -> Bool { scrolls(s, sideways: false) || scrolls(s, sideways: true) }
+  private static func scrolls(_ s: NSScrollView, sideways: Bool) -> Bool {
     guard !s.isHiddenOrHasHiddenAncestor, let doc = s.documentView else { return false }
     let clip = s.contentView.bounds
-    return doc.frame.height > clip.height + 1 || doc.frame.width > clip.width + 1
+    return sideways ? doc.frame.width > clip.width + 1 : doc.frame.height > clip.height + 1
   }
 
   /* ---------- the motion ---------- */
@@ -177,3 +178,81 @@ import AppKit
     gliding = nil; link?.invalidate(); link = nil
   }
 }
+#endif
+#if os(iOS)
+import UIKit
+
+@MainActor public final class ScrollKeys {
+  public static let shared = ScrollKeys()
+  public var isEnabled: (UIWindow) -> Bool = { _ in true }
+  public var shouldScroll: (UIScrollView) -> Bool = { _ in true }
+  public var step: CGFloat = 60
+  private weak var pending: UIScrollView?
+  private weak var gliding: UIScrollView?
+  private var end = CGPoint.zero
+
+  func cancelPrefix() { pending = nil }
+
+  func takes(_ key: String, in window: UIWindow, focus: UIView?) -> Bool {
+    isEnabled(window) && scroller(for: key, in: window, focus: focus) != nil
+  }
+
+  private func scroller(for key: String, in window: UIWindow, focus: UIView?) -> UIScrollView? {
+    let sideways = key == "h" || key == "l"
+    func eligible(_ view: UIView) -> UIScrollView? {
+      guard let s = view as? UIScrollView, s.isScrollEnabled, shouldScroll(s),
+            sideways ? s.contentSize.width > s.bounds.width : s.contentSize.height > s.bounds.height else { return nil }
+      return s
+    }
+    var current = focus
+    while let view = current {
+      if let s = eligible(view) { return s }
+      current = view.superview
+    }
+    var best: UIScrollView?, area: CGFloat = 0
+    func walk(_ view: UIView, clip: CGRect) {
+      guard !view.isHidden, view.alpha >= 0.01, view.isUserInteractionEnabled else { return }
+      let rect = clip.intersection(view.convert(view.bounds, to: window))
+      if view.clipsToBounds && rect.isEmpty { return }
+      if let s = eligible(view), rect.width * rect.height > area {
+        best = s
+        area = rect.width * rect.height
+      }
+      for child in view.subviews { walk(child, clip: view.clipsToBounds ? rect : clip) }
+    }
+    walk(window, clip: window.bounds)
+    return best
+  }
+
+  func move(_ key: String, shifted: Bool, in window: UIWindow, focus: UIView?) {
+    let previous = pending
+    pending = nil
+    guard let s = scroller(for: key, in: window, focus: focus) else { return }
+    let inset = s.adjustedContentInset
+    /* mid-glide, on from where it goes: the offset is only as far as it has come */
+    let from = gliding === s && s.isScrollAnimating ? end : s.contentOffset
+    var point = from
+    let height = s.bounds.height
+    switch key {
+    case "j": point.y += step
+    case "k": point.y -= step
+    case "h": point.x -= step
+    case "l": point.x += step
+    case "d": point.y += height / 2
+    case "u": point.y -= height / 2
+    case " ": point.y += (shifted ? -0.9 : 0.9) * height
+    case "g" where shifted: point.y = s.contentSize.height
+    case "g" where previous === s: point.y = -inset.top
+    case "g": pending = s; return
+    default: return
+    }
+    point.x = max(-inset.left, min(point.x, s.contentSize.width - s.bounds.width + inset.right))
+    point.y = max(-inset.top, min(point.y, s.contentSize.height - height + inset.bottom))
+    guard point != from else { return }
+    let glide = abs(point.y - from.y) >= height / 5 && !UIAccessibility.isReduceMotionEnabled
+    gliding = glide ? s : nil
+    end = point
+    s.setContentOffset(point, animated: glide)
+  }
+}
+#endif
